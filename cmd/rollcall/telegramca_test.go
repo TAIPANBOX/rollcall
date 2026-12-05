@@ -39,6 +39,22 @@ func labCA(t *testing.T) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
+// caDir is a folder for a test's telegram_ca outside /tmp, which config refuses: t.TempDir is
+// under /tmp on Linux (the CI runner), so the folder goes beside the package instead.
+func caDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp(".", "telegram-ca-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	abs, err := filepath.Abs(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
 // TestSnapshotStagesTelegramCA: rollcall snapshot, run by root before every start, also copies
 // the certificates of option telegram_ca beside the snapshot, where the jailed daemon reads
 // them; a telegram_ca that holds no certificate fails the command and leaves no copy, so the
@@ -46,7 +62,7 @@ func labCA(t *testing.T) []byte {
 // written either way.
 func TestSnapshotStagesTelegramCA(t *testing.T) {
 	cfgPath := snapshotFiles(t, snapshotNetwork)
-	ca := filepath.Join(t.TempDir(), "lab-ca.pem")
+	ca := filepath.Join(caDir(t), "lab-ca.pem")
 	caPEM := labCA(t)
 	if err := os.WriteFile(ca, caPEM, 0o600); err != nil {
 		t.Fatal(err)
