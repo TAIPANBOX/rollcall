@@ -294,7 +294,7 @@ the person wants everything gone; `/etc/rollcall` holds the router's keys and, o
 token:
 
 ```sh
-rm -rf /etc/rollcall /var/run/rollcall /var/run/rollcalld
+rm -rf /etc/rollcall /var/run/rollcall /var/run/rollcalld /var/run/rollcall-ca
 rm -f /etc/config/rollcall*
 sed -i '/^rollcall:/d' /etc/passwd /etc/shadow /etc/group
 ```

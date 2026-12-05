@@ -23,10 +23,12 @@ config rollcall 'main'
 	# option quiet_hours '23:00-07:00'
 	# Telegram through a relay, for a router with no internet of its own: telegram_url is the root
 	# of a server that speaks the Bot API (https only, a host and an optional port, no path),
-	# https://api.telegram.org unless set; only its host is ever dialled. telegram_ca is the
-	# absolute path (not under /tmp) of a PEM file whose certificates are added to the system
-	# roots for Telegram alone, for a relay with a certificate from a private CA. Root copies the
-	# certificates to /var/run/rollcall/telegram-ca.pem at every start; a file without one stops
-	# the start.
+	# https://api.telegram.org unless set; only its host and port are ever dialled, and no
+	# redirect is followed. telegram_ca, only with a relay in telegram_url, is the absolute path
+	# of a PEM file whose certificates are added to the system roots for Telegram alone, for a
+	# relay with a certificate from a private CA. The file and every directory above it must be
+	# root's and writable by nobody else, outside /tmp, /var, /run, /dev, /proc, /sys and
+	# /etc/rollcall. Root copies the certificates to /var/run/rollcall-ca/telegram-ca.pem at every
+	# start; a file without one stops the start.
 	# option telegram_url 'https://10.40.90.1:8793'
 	# option telegram_ca '/etc/rollcall-ca/lab-ca.pem'

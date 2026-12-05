@@ -142,6 +142,25 @@ func TestTelegramCAOption(t *testing.T) {
 	}
 }
 
+// uid is the owner the tests' files have, standing for root, which the code under test requires.
+var uid = os.Getuid()
+
+// srcDir is a directory for a telegram_ca source beside the package: t.TempDir is under /tmp on
+// the Linux runner, and a source under /tmp is refused.
+func srcDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp(".", "telegram-ca-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	abs, err := filepath.Abs(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
 // testCA returns a self-signed CA certificate in PEM and its private key in PEM.
 func testCA(t *testing.T, name string) (certPEM, keyPEM []byte) {
 	t.Helper()
@@ -187,16 +206,12 @@ func writeTemp(t *testing.T, dir, name string, data []byte, mode os.FileMode) st
 func TestStageTelegramCA(t *testing.T) {
 	ca1, _ := testCA(t, "lab CA one")
 	ca2, _ := testCA(t, "lab CA two")
-	src := writeTemp(t, t.TempDir(), "lab-ca.pem", append(append([]byte("lab bundle\n"), ca1...), ca2...), 0o600)
-	run := t.TempDir()
-	staged := TelegramCAStaged(filepath.Join(run, "snapshot.json"))
-	if staged != filepath.Join(run, "telegram-ca.pem") {
-		t.Fatalf("TelegramCAStaged = %q", staged)
+	src := writeTemp(t, srcDir(t), "lab-ca.pem", append(append([]byte("lab bundle\n"), ca1...), ca2...), 0o600)
+	staged := filepath.Join(t.TempDir(), "telegram-ca.pem")
+	if TelegramCAPath != "/var/run/rollcall-ca/telegram-ca.pem" || TelegramCADir != "/var/run/rollcall-ca" {
+		t.Fatalf("the staged copy is at %q in %q; want /var/run/rollcall-ca/telegram-ca.pem", TelegramCAPath, TelegramCADir)
 	}
-	if TelegramCAStaged(SnapshotPath) != "/var/run/rollcall/telegram-ca.pem" {
-		t.Fatalf("the staged copy is not in the run directory: %q", TelegramCAStaged(SnapshotPath))
-	}
-	if err := StageTelegramCA(src, staged); err != nil {
+	if err := StageTelegramCA(src, staged, uid); err != nil {
 		t.Fatalf("StageTelegramCA: %v", err)
 	}
 	fi, err := os.Lstat(staged)
@@ -206,7 +221,7 @@ func TestStageTelegramCA(t *testing.T) {
 	if fi.Mode().Perm() != 0o640 || !fi.Mode().IsRegular() {
 		t.Errorf("staged copy mode %v; want a regular file 0640", fi.Mode())
 	}
-	got, err := LoadTelegramCA(staged)
+	got, err := LoadTelegramCA(staged, uid)
 	if err != nil {
 		t.Fatalf("LoadTelegramCA: %v", err)
 	}
@@ -220,7 +235,7 @@ func TestStageTelegramCA(t *testing.T) {
 
 	// No telegram_ca: the copy is removed, so a daemon never trusts a CA the configuration
 	// no longer names.
-	if err := StageTelegramCA("", staged); err != nil {
+	if err := StageTelegramCA("", staged, uid); err != nil {
 		t.Fatalf("StageTelegramCA without a source: %v", err)
 	}
 	if _, err := os.Lstat(staged); !errors.Is(err, fs.ErrNotExist) {
@@ -233,7 +248,7 @@ func TestStageTelegramCA(t *testing.T) {
 // staged copy behind, so the daemon refuses to start rather than trust an old CA.
 func TestStageTelegramCARefuses(t *testing.T) {
 	ca, key := testCA(t, "lab CA")
-	dir := t.TempDir()
+	dir := srcDir(t)
 	broken := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("CANARY-123:abc not DER")})
 	withHeaders := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Headers: map[string]string{"Proc-Type": "4,ENCRYPTED"}, Bytes: []byte{1}})
 	big := append(append([]byte{}, ca...), make([]byte, MaxTelegramCASize)...)
@@ -252,7 +267,7 @@ func TestStageTelegramCARefuses(t *testing.T) {
 		if err := os.WriteFile(staged, ca, 0o640); err != nil {
 			t.Fatal(err)
 		}
-		err := StageTelegramCA(c.src, staged)
+		err := StageTelegramCA(c.src, staged, uid)
 		if err == nil {
 			t.Errorf("%s: staged", c.name)
 			continue
@@ -290,11 +305,11 @@ func TestLoadTelegramCARefusesHostile(t *testing.T) {
 		{"private key", writeTemp(t, dir, "key.pem", key, 0o640), "PRIVATE KEY"},
 		{"too large", writeTemp(t, dir, "big.pem", append(append([]byte{}, ca...), make([]byte, MaxTelegramCASize)...), 0o640), "larger than"},
 	} {
-		if _, err := LoadTelegramCA(c.path); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := LoadTelegramCA(c.path, uid); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: LoadTelegramCA = %v; want an error saying %q", c.name, err, c.want)
 		}
 	}
-	if _, err := LoadTelegramCA(good); err != nil {
+	if _, err := LoadTelegramCA(good, uid); err != nil {
 		t.Errorf("a good staged copy: %v", err)
 	}
 }

@@ -104,8 +104,8 @@ type Config struct {
 	// TelegramURL is the root of the Bot API the sender talks to (option telegram_url),
 	// DefaultTelegramURL unless set: a relay where the router has no internet of its own.
 	// TelegramCA is the absolute path of a PEM file whose certificates the Telegram client
-	// trusts on top of the system roots (option telegram_ca); root stages a copy of them beside
-	// the snapshot (StageTelegramCA), and the daemon reads that copy.
+	// trusts on top of the system roots (option telegram_ca); root stages a copy of them in
+	// TelegramCADir (StageTelegramCA), and the daemon reads that copy (LoadTelegramCA).
 	TelegramURL string
 	TelegramCA  string
 
@@ -570,6 +570,9 @@ func (c Config) Validate() error {
 	}
 	if c.TelegramCA != "" {
 		if err := checkTelegramCA(c.TelegramCA); err != nil {
+			errs = append(errs, err)
+		}
+		if err := checkTelegramCAWithURL(c.TelegramCA, c.TelegramURL); err != nil {
 			errs = append(errs, err)
 		}
 	}

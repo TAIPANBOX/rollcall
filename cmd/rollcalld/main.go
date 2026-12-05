@@ -183,7 +183,7 @@ func run(ctx context.Context, f flags, problems *log.Logger) error {
 		log.Print(line)
 	}
 
-	hc, err := telegramClient(cfg, f.snapshot)
+	hc, err := telegramClient(cfg, config.TelegramCAPath, 0)
 	if err != nil {
 		tr.Close()
 		return err

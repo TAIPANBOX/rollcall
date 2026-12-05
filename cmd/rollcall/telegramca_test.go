@@ -74,15 +74,15 @@ func TestSnapshotStagesTelegramCA(t *testing.T) {
 		}
 	}
 	snap := filepath.Join(t.TempDir(), "snapshot.json")
-	staged := config.TelegramCAStaged(snap)
+	staged := filepath.Join(t.TempDir(), "telegram-ca.pem")
 	var out, errb bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errb, configPath: cfgPath, snapshotPath: snap}
+	c := &cli{stdout: &out, stderr: &errb, configPath: cfgPath, snapshotPath: snap, caPath: staged, rootUID: os.Getuid()}
 
 	rc("\toption telegram_url 'https://10.40.90.1:8793'\n\toption telegram_ca '" + ca + "'\n")
 	if code := c.run([]string{"snapshot"}); code != 0 {
 		t.Fatalf("rollcall snapshot with telegram_ca: exit %d, %q", code, errb.String())
 	}
-	got, err := config.LoadTelegramCA(staged)
+	got, err := config.LoadTelegramCA(staged, os.Getuid())
 	if err != nil {
 		t.Fatalf("no staged copy of telegram_ca: %v", err)
 	}

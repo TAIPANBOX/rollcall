@@ -49,15 +49,17 @@ var (
 // verifies certificates as usual. It uses no proxy from the environment: a
 // proxy would hide the host the dial guard is meant to see.
 func GuardedClient(allowedHosts []string) *http.Client {
-	return guardedClient(allowedHosts, nil)
+	return guardedClient(allowedHosts, nil, "")
 }
 
 // systemRoots is x509.SystemCertPool; tests replace it.
 var systemRoots = x509.SystemCertPool
 
 // TelegramClient returns the client of the Telegram channel for the Bot API at
-// baseURL (option telegram_url): a GuardedClient that dials the host of
-// baseURL and nothing else. With caPEM (the certificates of option
+// baseURL (option telegram_url): a GuardedClient that dials the host and port
+// of baseURL (443 without one) and no other address, and follows no redirect
+// at all, since the Bot API never redirects and a 307 or 308 would send the
+// token in the path once more. With caPEM (the certificates of option
 // telegram_ca), it verifies against the system roots with those certificates
 // added, and replaces none of them; without, against the system roots as
 // usual. Verification itself is never changed (invariants I9 and I34). A
@@ -65,12 +67,17 @@ var systemRoots = x509.SystemCertPool
 // cannot be read give an error rather than a client that trusts other than
 // asked.
 func TelegramClient(baseURL string, caPEM []byte) (*http.Client, error) {
-	host := hostOf(baseURL)
-	if host == "" {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Hostname() == "" {
 		return nil, fmt.Errorf("channel: the Telegram URL %q names no host", baseURL)
 	}
+	host, port := u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+	}
+	pinned := net.JoinHostPort(strings.ToLower(host), port)
 	if len(caPEM) == 0 {
-		return guardedClient([]string{host}, nil), nil
+		return guardedClient([]string{host}, nil, pinned), nil
 	}
 	roots, err := systemRoots()
 	if err != nil {
@@ -79,12 +86,13 @@ func TelegramClient(baseURL string, caPEM []byte) (*http.Client, error) {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("channel: telegram_ca holds no certificate")
 	}
-	return guardedClient([]string{host}, roots), nil
+	return guardedClient([]string{host}, roots, pinned), nil
 }
 
 // guardedClient is GuardedClient verifying against roots; nil roots are the
-// system roots, as crypto/tls takes them.
-func guardedClient(allowedHosts []string, roots *x509.CertPool) *http.Client {
+// system roots, as crypto/tls takes them. With pinned (host:port, the host in
+// lower case) it dials that address alone and refuses every redirect.
+func guardedClient(allowedHosts []string, roots *x509.CertPool, pinned string) *http.Client {
 	allowed := make(map[string]bool, len(allowedHosts))
 	for _, h := range allowedHosts {
 		if h != "" {
@@ -103,6 +111,9 @@ func guardedClient(allowedHosts []string, roots *x509.CertPool) *http.Client {
 			if !permitted(host) {
 				return nil, fmt.Errorf("%w: %s", errHostNotAllowed, host)
 			}
+			if pinned != "" && strings.ToLower(addr) != pinned {
+				return nil, fmt.Errorf("%w: %s (only %s)", errHostNotAllowed, addr, pinned)
+			}
 			return dialer.DialContext(ctx, network, addr)
 		},
 		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
@@ -113,6 +124,9 @@ func guardedClient(allowedHosts []string, roots *x509.CertPool) *http.Client {
 		Transport: tr,
 		Timeout:   clientTimeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if pinned != "" {
+				return fmt.Errorf("%w: the Telegram client follows no redirect", errRedirectRefused)
+			}
 			if len(via) >= maxRedirects {
 				return errors.New("channel: stopped after too many redirects")
 			}

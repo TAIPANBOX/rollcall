@@ -24,20 +24,28 @@ func TestTelegramClientFromConfig(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
 	t.Cleanup(relay.Close)
-	src := filepath.Join(t.TempDir(), "lab-ca.pem")
+	srcDir, err := os.MkdirTemp(".", "telegram-ca-") // outside /tmp, which a telegram_ca may not be under
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(srcDir) })
+	if srcDir, err = filepath.Abs(srcDir); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(srcDir, "lab-ca.pem")
 	if err := os.WriteFile(src, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.Certificate().Raw}), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snap := filepath.Join(t.TempDir(), "snapshot.json")
-	staged := config.TelegramCAStaged(snap)
-	if err := config.StageTelegramCA(src, staged); err != nil {
+	staged := filepath.Join(t.TempDir(), "telegram-ca.pem")
+	uid := os.Getuid()
+	if err := config.StageTelegramCA(src, staged, uid); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	cfg := config.Config{TelegramURL: relay.URL, TelegramCA: src}
-	hc, err := telegramClient(cfg, snap)
+	hc, err := telegramClient(cfg, staged, uid)
 	if err != nil {
 		t.Fatalf("telegramClient: %v", err)
 	}
@@ -48,11 +56,11 @@ func TestTelegramClientFromConfig(t *testing.T) {
 	if err := os.Remove(staged); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := telegramClient(cfg, snap); err == nil || !strings.Contains(err.Error(), "telegram_ca") || !strings.Contains(err.Error(), "rollcall snapshot") {
+	if _, err := telegramClient(cfg, staged, uid); err == nil || !strings.Contains(err.Error(), "telegram_ca") || !strings.Contains(err.Error(), "rollcall snapshot") {
 		t.Errorf("telegram_ca set and no staged copy: %v; want the start refused, naming telegram_ca and rollcall snapshot", err)
 	}
 
-	def, err := telegramClient(config.Config{TelegramURL: config.DefaultTelegramURL}, snap)
+	def, err := telegramClient(config.Config{TelegramURL: config.DefaultTelegramURL}, staged, uid)
 	if err != nil {
 		t.Fatalf("telegramClient with the defaults: %v", err)
 	}

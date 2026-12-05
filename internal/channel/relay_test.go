@@ -29,6 +29,8 @@ type relayAt struct {
 	ca   []byte // the CA certificate, PEM
 	pool *x509.CertPool
 	hits atomic.Int32
+	// answer, when set, answers in place of the Bot API's {"ok":true}.
+	answer atomic.Pointer[http.HandlerFunc]
 }
 
 func newRelay(t *testing.T, name string) *relayAt {
@@ -68,6 +70,10 @@ func newRelay(t *testing.T, name string) *relayAt {
 	r.pool.AddCert(caCert)
 	r.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.hits.Add(1)
+		if a := r.answer.Load(); a != nil {
+			(*a)(w, req)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
@@ -147,10 +153,6 @@ func TestTelegramClientAddsCAToSystemRoots(t *testing.T) {
 	t.Cleanup(func() { systemRoots = was })
 	systemRoots = func() (*x509.CertPool, error) { return system.pool.Clone(), nil }
 
-	hc, err := TelegramClient(relay.srv.URL, relay.ca)
-	if err != nil {
-		t.Fatalf("TelegramClient: %v", err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, c := range []struct {
@@ -158,7 +160,13 @@ func TestTelegramClientAddsCAToSystemRoots(t *testing.T) {
 		srv  *relayAt
 		ok   bool
 	}{{"the telegram_ca relay", relay, true}, {"a server of a system root", system, true}, {"a server of neither", stranger, false}} {
-		err := NewTelegram(c.srv.srv.URL, canary, 42, hc).Ping(ctx)
+		// One client per server, each with the relay's CA as telegram_ca: the client is pinned
+		// to the address of its telegram_url.
+		hc, err := TelegramClient(c.srv.srv.URL, relay.ca)
+		if err != nil {
+			t.Fatalf("TelegramClient: %v", err)
+		}
+		err = NewTelegram(c.srv.srv.URL, canary, 42, hc).Ping(ctx)
 		switch {
 		case c.ok && err != nil:
 			t.Errorf("%s: %v; want it verified", c.name, err)
@@ -185,5 +193,80 @@ func TestTelegramClientRefusesBadCA(t *testing.T) {
 	systemRoots = was
 	if _, err := TelegramClient("https://", nil); err == nil {
 		t.Error("a telegram_url with no host gave a client")
+	}
+}
+
+// bundle is the PEM of the CAs of several relays, as one telegram_ca file.
+func bundle(rs ...*relayAt) []byte {
+	var b []byte
+	for _, r := range rs {
+		b = append(b, r.ca...)
+	}
+	return b
+}
+
+// TestTelegramClientPinsHostAndPort: the Telegram client dials the host and port of
+// telegram_url and no other port of that host, even one whose certificate it would trust.
+func TestTelegramClientPinsHostAndPort(t *testing.T) {
+	relay := newRelay(t, "lab CA")
+	other := newRelay(t, "another lab CA")
+	hc, err := TelegramClient(relay.srv.URL, bundle(relay, other))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := getWith(hc, other.srv.URL+"/bot"+canary+"/getMe"); !errors.Is(err, errHostNotAllowed) {
+		t.Errorf("the relay's host on another port: %v; want it refused", err)
+	}
+	if n := other.hits.Load(); n != 0 {
+		t.Errorf("the other port got %d requests", n)
+	}
+	if err := getWith(hc, relay.srv.URL+"/bot"+canary+"/getMe"); err != nil {
+		t.Errorf("the relay itself: %v", err)
+	}
+	// The default port of https is the port of a telegram_url without one.
+	def, err := TelegramClient("https://10.40.90.1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := getWith(def, "https://10.40.90.1:8793/bot"+canary+"/getMe"); !errors.Is(err, errHostNotAllowed) {
+		t.Errorf("port 8793 with telegram_url on 443: %v; want it refused", err)
+	}
+}
+
+// TestTelegramClientRefusesRedirects: the Bot API never redirects, and a 307 or 308 would send
+// the token in the path again, so the Telegram client follows no redirect at all: not to
+// another port of the relay's host, and not to another path of the relay itself.
+func TestTelegramClientRefusesRedirects(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect, http.StatusFound} {
+		relay := newRelay(t, "lab CA")
+		other := newRelay(t, "another lab CA")
+		for _, target := range []*relayAt{other, relay} {
+			to := target.srv.URL + "/elsewhere"
+			redirect := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/elsewhere" {
+					return
+				}
+				http.Redirect(w, req, to, code)
+			})
+			relay.answer.Store(&redirect)
+			hc, err := TelegramClient(relay.srv.URL, bundle(relay, other))
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := relay.hits.Load()
+			err = NewTelegram(relay.srv.URL, canary, 42, hc).Ping(ctx)
+			if !errors.Is(err, errRedirectRefused) {
+				t.Errorf("%d to %s: %v; want the redirect refused", code, to, err)
+			}
+			noCanary(t, err)
+			if n := other.hits.Load(); n != 0 {
+				t.Errorf("%d: the other port got %d requests", code, n)
+			}
+			if n := relay.hits.Load() - before; n != 1 {
+				t.Errorf("%d to %s: the relay got %d requests; want 1, the redirect not followed", code, to, n)
+			}
+		}
 	}
 }

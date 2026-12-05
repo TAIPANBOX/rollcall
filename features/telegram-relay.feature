@@ -37,11 +37,31 @@ Feature: Telegram through a relay, for a router with no internet
     And a request to api.telegram.org is refused before any DNS lookup
     And with the default telegram_url, a request to the relay is refused the same way
 
-  @test:TestTelegramCAOption
-  Scenario: telegram_ca is an absolute path outside /tmp
-    Given option telegram_ca is a relative path, a path with "." or "..", or a path under /tmp
+  @test:TestTelegramClientPinsHostAndPort
+  Scenario: Only the port of telegram_url is dialled on the relay's host
+    Given option telegram_url names the relay at 10.40.90.1 on port 8793
+    Then a request to another port of 10.40.90.1 is refused, even one whose certificate is trusted
+    And a telegram_url without a port is reached on 443 and nowhere else
+
+  @test:TestTelegramClientRefusesRedirects
+  Scenario: The Telegram client follows no redirect
+    Given the relay answers with a redirect, 302, 307 or 308
+    When the sender calls the Bot API
+    Then the redirect is refused, to another port and to another path of the relay alike
+    And the token is sent once, to the relay, and nowhere else
+
+  @test:TestTelegramCAOption @test:TestTelegramCAOutsideWritableDirs
+  Scenario: telegram_ca is an absolute path outside the directories others or the daemon write
+    Given option telegram_ca is a relative path, a path with "." or "..", or a path under /tmp,
+      /var (which is /tmp on OpenWrt), /run, /dev, /proc, /sys or the daemon's /etc/rollcall
     When the configuration is loaded
     Then it is refused, and the error names telegram_ca
+
+  @test:TestTelegramCANeedsARelay
+  Scenario: A private CA never vouches for api.telegram.org
+    Given option telegram_ca, and telegram_url left out or set to api.telegram.org
+    When the configuration is loaded, or root stages the CA
+    Then it is refused, and the error names telegram_url
 
   @test:TestTelegramClientAddsCAToSystemRoots @test:TestTelegramClientAllowsOnlyItsHost
   Scenario: The lab CA is added to the system roots and replaces nothing
@@ -52,12 +72,26 @@ Feature: Telegram through a relay, for a router with no internet
     And without telegram_ca the relay's certificate is refused as a TLS failure
 
   @test:TestStageTelegramCA @test:TestSnapshotStagesTelegramCA
-  Scenario: Root copies the certificates into the jail's run directory
+  Scenario: Root copies the certificates into a directory the daemon cannot write
     Given option telegram_ca names a PEM file with the lab CA
     When the service starts or reloads
-    Then root copies its certificates, and nothing else, to /var/run/rollcall/telegram-ca.pem, mode 0640
+    Then root copies its certificates, and nothing else, to /var/run/rollcall-ca/telegram-ca.pem, mode 0640
     And the daemon reads that copy inside its jail, and never the file the option names
     And without the option an old copy is removed
+
+  @test:TestStageTelegramCAChecksTheSource @test:TestStageTelegramCANeverBlocks
+  Scenario: Root takes a source only when root alone could have written it
+    Given option telegram_ca names a file
+    Then a file or a directory above it that is not root's, or that group or others may write, is refused
+    And a link that resolves under /dev, /tmp or /var is refused
+    And a FIFO or a link put in its place after the checks fails at once, without hanging the start
+
+  @test:TestTelegramCACopyOutOfTheDaemonsReach @test:TestInitScriptHardening
+  Scenario: A CA the daemon wrote itself is never trusted
+    Given the daemon could write a CA of its own and crash, so procd starts it again
+    Then the copy's directory is root:rollcall 0750 and mounted read-only in the jail
+    And root refuses to stage into a directory anyone else may write
+    And the daemon refuses a copy or a directory that is not root's, or that others may write
 
   @test:TestStageTelegramCARefuses @test:TestTelegramClientFromConfig @test:TestTelegramClientRefusesBadCA
   Scenario: A CA file that holds no certificate refuses the start
@@ -69,7 +103,7 @@ Feature: Telegram through a relay, for a router with no internet
 
   @test:TestLoadTelegramCARefusesHostile
   Scenario: The daemon reads the copy as untrusted input
-    Given the copy lies in a directory the daemon owns
+    Given the copy the daemon reads
     Then a link, a file others may write, an oversized file or one with a private key is refused
 
   @test:TestInitScriptHardening @test:TestRootCAsOnlyAddedToSystemRoots
@@ -78,3 +112,4 @@ Feature: Telegram through a relay, for a router with no internet
     Then the jail mounts only fixed paths, never a path from the configuration
     And a changed copy of telegram_ca restarts the daemon at reload
     And RootCAs is set in internal/channel/guard.go alone, to the system roots with telegram_ca added
+    And no code sets ServerName, DialTLS or DialTLSContext

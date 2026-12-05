@@ -11,11 +11,17 @@ import (
 )
 
 // tlsVerificationIdents are the identifiers that disable or replace TLS
-// certificate verification. None of them may appear in non-test Go source.
+// certificate verification, or change whom it verifies: ServerName checks the
+// certificate against another name than the one dialled, and DialTLS and
+// DialTLSContext hand the whole handshake to other code. None of them may
+// appear in non-test Go source.
 var tlsVerificationIdents = map[string]bool{
 	"InsecureSkipVerify":    true,
 	"VerifyPeerCertificate": true,
 	"VerifyConnection":      true,
+	"ServerName":            true,
+	"DialTLS":               true,
+	"DialTLSContext":        true,
 }
 
 // TestNoInsecureSkipVerify fails on any identifier in tlsVerificationIdents in
@@ -114,6 +120,32 @@ func TestRootCAsOnlyAddedToSystemRoots(t *testing.T) {
 // init registers the teeth cases for TestRootCAsOnlyAddedToSystemRoots.
 func init() {
 	toothCases = append(toothCases,
+		toothCase{
+			// The review of PR 21: ServerName changes which name the certificate is checked
+			// against, DialTLS and DialTLSContext hand the whole handshake to other code.
+			name: "tls_server_name", gate: "TestNoInsecureSkipVerify",
+			plant: func(t *testing.T, dst string) {
+				writeFile(t, filepath.Join(dst, "internal", "channel", "planted_sni.go"),
+					"package channel\n\nimport \"crypto/tls\"\n\nvar planted = &tls.Config{ServerName: \"api.telegram.org\"}\n")
+			},
+			outcome: wantFail, expect: "planted_sni.go:5 (ServerName)",
+		},
+		toothCase{
+			name: "tls_dial_tls", gate: "TestNoInsecureSkipVerify",
+			plant: func(t *testing.T, dst string) {
+				writeFile(t, filepath.Join(dst, "internal", "channel", "planted_dialtls.go"),
+					"package channel\n\nimport \"net/http\"\n\nvar planted = &http.Transport{DialTLS: nil}\n")
+			},
+			outcome: wantFail, expect: "planted_dialtls.go:5 (DialTLS)",
+		},
+		toothCase{
+			name: "tls_dial_tls_context", gate: "TestNoInsecureSkipVerify",
+			plant: func(t *testing.T, dst string) {
+				writeFile(t, filepath.Join(dst, "cmd", "rollcalld", "planted_dialtlsctx.go"),
+					"package main\n\nimport \"net/http\"\n\nvar planted = &http.Transport{DialTLSContext: nil}\n")
+			},
+			outcome: wantFail, expect: "planted_dialtlsctx.go:5 (DialTLSContext)",
+		},
 		toothCase{name: "roots_clean", gate: "TestRootCAsOnlyAddedToSystemRoots", outcome: wantPass},
 		toothCase{
 			name: "roots_set_outside_guard", gate: "TestRootCAsOnlyAddedToSystemRoots",

@@ -76,12 +76,16 @@ To report a vulnerability: [SECURITY.md](../SECURITY.md).
 - **The bot token** goes only to routers with the sender role (test `TestSecretsOnlyForSender`).
   `set-token` reads it from the environment, never from the command line; a canary test keeps it
   out of error output (`TestCanaryNeverInTelegramErrors`).
-- **Telegram**: TLS verification always on (gate `TestNoInsecureSkipVerify`), one host only:
-  `api.telegram.org`, or the relay `option telegram_url` names, never both (test
-  `TestTelegramClientAllowsOnlyItsHost`); plain text without links (test `TestTelegramSendHasNoParseMode`).
-  `option telegram_ca` adds a private CA to the system roots for Telegram alone and replaces
-  none of them (gate `TestRootCAsOnlyAddedToSystemRoots`); root copies its certificates into the
-  jail's run directory, and the daemon never reads the file the option names. The
+- **Telegram**: TLS verification always on, never pointed at another name or handed to other
+  code (gate `TestNoInsecureSkipVerify`); one address only: `api.telegram.org:443`, or the host
+  and port of the relay `option telegram_url` names, never both, and no redirect followed (tests
+  `TestTelegramClientAllowsOnlyItsHost`, `TestTelegramClientPinsHostAndPort`,
+  `TestTelegramClientRefusesRedirects`); plain text without links (test `TestTelegramSendHasNoParseMode`).
+  `option telegram_ca`, only with a relay, adds a private CA to the system roots for Telegram
+  alone and replaces none of them (gate `TestRootCAsOnlyAddedToSystemRoots`). Root copies its
+  certificates, from a file only root could have written, to `/var/run/rollcall-ca`, root's and
+  mounted read-only in the jail; the daemon takes only a root-owned copy there and never reads
+  the file the option names. The
   bot is polled only while the chat is being bound, and only a private chat with the exact code binds it.
 - **Backups**: `/etc/rollcall` survives upgrades, so a system backup holds these secrets. Run
   `rollcall rotate` after sharing one.
