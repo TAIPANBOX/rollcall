@@ -201,6 +201,20 @@ rm -rf /etc/rollcall /var/run/rollcall /var/run/rollcalld /etc/config/rollcall*
 sed -i '/^rollcall:/d' /etc/passwd /etc/shadow /etc/group
 ```
 
+**A router with no internet** can send through a relay that speaks the Bot API, such as one on
+a lab host. Name its root and, for a certificate from a private CA, the CA's PEM file; the CA
+is added to the system roots for Telegram only, and nothing else is ever dialled:
+
+```sh
+uci set rollcall.main.telegram_url='https://10.40.90.1:8793'   # https, host and port, no path
+uci set rollcall.main.telegram_ca='/etc/rollcall-ca/lab-ca.pem' # absolute, not under /tmp
+uci commit rollcall && /etc/init.d/rollcall restart
+```
+
+At every start root copies the certificates, and only them, to
+`/var/run/rollcall/telegram-ca.pem`, which the jailed daemon reads; a file with no certificate
+stops the start with a warning naming `telegram_ca`.
+
 `apk del` stops the service and removes its firewall rules. `/etc/rollcall` holds the router's
 keys and, on a sender, the bot token. If you remove a sender for good, revoke its token in
 @BotFather too.

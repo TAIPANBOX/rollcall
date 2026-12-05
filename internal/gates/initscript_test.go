@@ -40,6 +40,11 @@ var jailResolver = []string{"/etc/resolv.conf", "/tmp/resolv.conf", "/tmp/resolv
 // writes (rollcall snapshot), so none of the three, nor a directory holding them, is mounted.
 var jailForbidden = []string{"/etc/config/network", "/etc/config/system", "/etc/config/firewall"}
 
+// telegramCAStaged is where root stages the certificates of option telegram_ca (rollcall
+// snapshot, config.TelegramCAStaged): the run directory the jail already mounts. The service file
+// must list it among the files procd watches, so a changed CA restarts the daemon at reload.
+const telegramCAStaged = "/var/run/rollcall/telegram-ca.pem"
+
 // snapshotCall is the service file's call that writes the snapshot, which must come before the
 // instance is opened: without it the daemon refuses every start.
 var snapshotCall = regexp.MustCompile(`(^|[\s;(!])("\$CLI"|\$CLI|/usr/bin/rollcall)\s+snapshot(\s|$)`)
@@ -129,6 +134,7 @@ func initScriptProblems(text string) []string {
 	jailed, readOnly := false, false
 	roMounts := map[string]bool{}
 	snapshotAt, openAt, followAt := -1, -1, -1
+	watchesCA := false
 	for n, raw := range strings.Split(text, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -143,8 +149,18 @@ func initScriptProblems(text string) []string {
 		if openAt < 0 && line == "procd_open_instance" {
 			openAt = n
 		}
+		if f := strings.Fields(line); len(f) > 2 && f[0] == "procd_set_param" && f[1] == "file" && hasWord(line, telegramCAStaged) {
+			watchesCA = true
+		}
 		if strings.HasPrefix(line, "procd_add_jail_mount ") || strings.HasPrefix(line, "procd_add_jail_mount_rw ") {
 			for _, p := range strings.Fields(line)[1:] {
+				// Only fixed paths: a path taken from the configuration (option telegram_ca) could
+				// name a root-only file, which the gate could not see. Root stages telegram_ca into
+				// the run directory instead (invariant I34).
+				if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "$`\"'") {
+					problems = append(problems, "the jail mounts "+p+", which is not a fixed absolute path: a path from the configuration "+
+						"could name a root-only file (I13c); root stages telegram_ca into "+telegramCAStaged+" instead")
+				}
 				if held := jailHolds(p); held != "" {
 					what := p
 					if strings.TrimSuffix(p, "/") != held {
@@ -225,6 +241,13 @@ func initScriptProblems(text string) []string {
 	if openAt >= 0 && (followAt < 0 || followAt > openAt) {
 		problems = append(problems, "start_service does not bring the firewall rules in line (rollcall_firewall_follow) before procd_open_instance: "+
 			"a restart after a change of peer_zone, port or the static peers keeps the old rules and the peers' packets are dropped")
+	}
+	// Root stages option telegram_ca beside the snapshot at every start and reload; procd restarts
+	// the daemon only for the files it watches, so without this a changed CA waits for the next
+	// restart (invariant I34).
+	if !watchesCA {
+		problems = append(problems, "procd_set_param file does not list "+telegramCAStaged+": a telegram_ca changed and staged again at reload "+
+			"would not restart the daemon")
 	}
 	return problems
 }
@@ -454,6 +477,25 @@ func init() {
 				})
 			},
 			outcome: wantFail, expect: "does not bring the firewall rules in line",
+		},
+		toothCase{
+			// The CA reaches the jail as a copy root stages, never as a mount of the configured path.
+			name: "initscript_jail_mounts_configured_path", gate: "TestInitScriptHardening",
+			plant: func(t *testing.T, dst string) {
+				editCopy(t, dst, initScriptRel, func(s string) string {
+					return strings.Replace(s, "\tprocd_close_instance\n", "\tprocd_add_jail_mount \"$ca\"\n\tprocd_close_instance\n", 1)
+				})
+			},
+			outcome: wantFail, expect: "not a fixed absolute path",
+		},
+		toothCase{
+			name: "initscript_telegram_ca_not_watched", gate: "TestInitScriptHardening",
+			plant: func(t *testing.T, dst string) {
+				editCopy(t, dst, initScriptRel, func(s string) string {
+					return strings.Replace(s, "/var/run/rollcall/snapshot.json "+telegramCAStaged, "/var/run/rollcall/snapshot.json", 1)
+				})
+			},
+			outcome: wantFail, expect: "does not list " + telegramCAStaged,
 		},
 		toothCase{
 			name: "initscript_no_file", gate: "TestInitScriptHardening",

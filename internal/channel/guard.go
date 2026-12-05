@@ -49,6 +49,42 @@ var (
 // verifies certificates as usual. It uses no proxy from the environment: a
 // proxy would hide the host the dial guard is meant to see.
 func GuardedClient(allowedHosts []string) *http.Client {
+	return guardedClient(allowedHosts, nil)
+}
+
+// systemRoots is x509.SystemCertPool; tests replace it.
+var systemRoots = x509.SystemCertPool
+
+// TelegramClient returns the client of the Telegram channel for the Bot API at
+// baseURL (option telegram_url): a GuardedClient that dials the host of
+// baseURL and nothing else. With caPEM (the certificates of option
+// telegram_ca), it verifies against the system roots with those certificates
+// added, and replaces none of them; without, against the system roots as
+// usual. Verification itself is never changed (invariants I9 and I34). A
+// baseURL without a host, a caPEM without a certificate, or system roots that
+// cannot be read give an error rather than a client that trusts other than
+// asked.
+func TelegramClient(baseURL string, caPEM []byte) (*http.Client, error) {
+	host := hostOf(baseURL)
+	if host == "" {
+		return nil, fmt.Errorf("channel: the Telegram URL %q names no host", baseURL)
+	}
+	if len(caPEM) == 0 {
+		return guardedClient([]string{host}, nil), nil
+	}
+	roots, err := systemRoots()
+	if err != nil {
+		return nil, fmt.Errorf("channel: the system roots, which telegram_ca adds to, cannot be read: %w", err)
+	}
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return nil, errors.New("channel: telegram_ca holds no certificate")
+	}
+	return guardedClient([]string{host}, roots), nil
+}
+
+// guardedClient is GuardedClient verifying against roots; nil roots are the
+// system roots, as crypto/tls takes them.
+func guardedClient(allowedHosts []string, roots *x509.CertPool) *http.Client {
 	allowed := make(map[string]bool, len(allowedHosts))
 	for _, h := range allowedHosts {
 		if h != "" {
@@ -69,7 +105,7 @@ func GuardedClient(allowedHosts []string) *http.Client {
 			}
 			return dialer.DialContext(ctx, network, addr)
 		},
-		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		TLSHandshakeTimeout: dialTimeout,
 		ForceAttemptHTTP2:   true,
 	}
