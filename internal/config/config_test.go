@@ -497,6 +497,7 @@ func TestLoad(t *testing.T) {
 		AllowInsecureLAN: true,
 		TZ:               "Europe/Kyiv",
 		TZSource:         TZSystem,
+		TelegramURL:      DefaultTelegramURL,
 	}
 	got := cfg
 	got.zones = nil

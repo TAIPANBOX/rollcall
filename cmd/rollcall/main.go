@@ -84,7 +84,9 @@ State:
   rollcall snapshot [--config <file>]
       as root: write what rollcalld needs from the firewall, network and system
       files beside the configuration (the zones, their devices, the time zone) to
-      /var/run/rollcall/snapshot.json; the init script and hotplug run it
+      /var/run/rollcall/snapshot.json, and the certificates of option
+      telegram_ca to /var/run/rollcall-ca/telegram-ca.pem; the init script and
+      hotplug run it
   rollcall version
 
 For an auditor outside the router:
@@ -119,7 +121,11 @@ type cli struct {
 	stateDir     string
 	configPath   string
 	snapshotPath string
-	hostname     func() (string, error)
+	// caPath is where snapshot stages option telegram_ca (config.TelegramCAPath), and
+	// rootUID the owner that path, its directory and the source must have: 0 outside tests.
+	caPath   string
+	rootUID  int
+	hostname func() (string, error)
 	// For attest: the effective user ID, the kernel's boot ID and the
 	// clock. Unset, attest refuses to run.
 	euid   func() int
@@ -132,6 +138,7 @@ func main() {
 		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv,
 		call:     control.Client(ControlSocketPath).CallContext,
 		stateDir: defaultStateDir, configPath: defaultConfigPath, snapshotPath: config.SnapshotPath,
+		caPath:   config.TelegramCAPath,
 		hostname: os.Hostname,
 		euid:     os.Geteuid, bootID: host.BootID, now: time.Now,
 	}
@@ -627,6 +634,23 @@ func (c *cli) snapshot(args []string) error {
 			return fmt.Errorf("%w; and the old snapshot could not be removed: %v", err, rmErr)
 		}
 		return fmt.Errorf("%w; no snapshot is left, so rollcalld will not start until this is fixed", err)
+	}
+	// Option telegram_ca names a file the jail does not carry and the daemon may not be able to
+	// read: root copies its certificates, and only them, to config.TelegramCAPath, where the daemon
+	// reads them. Without the option an old copy goes. A failure leaves no copy, and the daemon
+	// refuses to start while telegram_ca is set.
+	staged := c.caPath
+	if staged == "" {
+		staged = config.TelegramCAPath
+	}
+	ca, err := config.TelegramCAOption(cfgPath)
+	if err == nil {
+		err = config.StageTelegramCA(ca, staged, c.rootUID)
+	} else if rmErr := config.StageTelegramCA("", staged, c.rootUID); rmErr != nil {
+		err = fmt.Errorf("%w; and the old copy of telegram_ca could not be removed: %v", err, rmErr)
+	}
+	if err != nil {
+		return fmt.Errorf("snapshot written to %s, but telegram_ca was not staged: %w; rollcalld will not start while telegram_ca is set and has no copy", c.snapshotPath, err)
 	}
 	if p.json {
 		c.printJSON(reply{OK: true, Message: "Snapshot written to " + c.snapshotPath + "."})

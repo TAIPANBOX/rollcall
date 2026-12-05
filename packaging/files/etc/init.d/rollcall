@@ -42,6 +42,16 @@ start_service() {
 	# writes what the daemon needs from them (the zones, their devices, which zones face the
 	# internet, the time zone) to /var/run/rollcall/snapshot.json, root:rollcall 0640, before every
 	# start. When that fails, the CLI removes the old snapshot and the daemon refuses to start.
+	# The same command copies the certificates of option telegram_ca, and only them, to
+	# /var/run/rollcall-ca/telegram-ca.pem, root:rollcall 0640: the jail never mounts the file the
+	# option names, which could be any path, and the daemon reads the copy. The directory is
+	# root's, 0750, and mounted read-only, so the daemon cannot put a CA of its own there; the
+	# command takes a source only when root alone could have written it, and refuses the copy's
+	# directory if anyone else may write it. When telegram_ca is set and the copy cannot be made,
+	# none is left and the daemon refuses to start.
+	mkdir -p /var/run/rollcall-ca
+	chown root:rollcall /var/run/rollcall-ca
+	chmod 0750 /var/run/rollcall-ca
 	if ! out=$("$CLI" snapshot 2>&1); then
 		rollcall_warn "$out"
 	fi
@@ -59,8 +69,9 @@ start_service() {
 	procd_set_param respawn
 	# The daemon reads these at start; reload_service restarts it when one of them changed. The
 	# snapshot changes when a zone, its devices or the time zone do, and not when the firewall
-	# command finds the rules as the configuration needs them and leaves the file alone.
-	procd_set_param file /etc/config/rollcall /var/run/rollcall/snapshot.json
+	# command finds the rules as the configuration needs them and leaves the file alone. The copy
+	# of telegram_ca changes when its certificates do.
+	procd_set_param file /etc/config/rollcall /var/run/rollcall/snapshot.json /var/run/rollcall-ca/telegram-ca.pem
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	# CAP_NET_RAW is granted only for ICMP probes. Without the option the daemon holds no
@@ -79,9 +90,10 @@ start_service() {
 	procd_add_jail rollcall log procfs sysfs ronly requirejail
 	procd_add_jail_mount_rw /etc/rollcall /var/run/rollcalld /var/run/rollcall
 	# Read-only. Never /etc/config/network, system or firewall, nor a directory holding them: the
-	# snapshot in /var/run/rollcall carries all the daemon takes from them.
-	procd_add_jail_mount /etc/config/rollcall /etc/openwrt_release /etc/ssl/certs /usr/share/zoneinfo
-	# DNS for api.telegram.org and probe host names. /etc/resolv.conf links to /tmp/resolv.conf,
+	# snapshot in /var/run/rollcall carries all the daemon takes from them. /var/run/rollcall-ca
+	# holds root's copy of telegram_ca, which the daemon must never be able to replace.
+	procd_add_jail_mount /etc/config/rollcall /etc/openwrt_release /etc/ssl/certs /usr/share/zoneinfo /var/run/rollcall-ca
+	# DNS for api.telegram.org (or the host of option telegram_url) and probe host names. /etc/resolv.conf links to /tmp/resolv.conf,
 	# which boot links to /tmp/resolv.conf.d/resolv.conf.auto and dnsmasq may replace with its own
 	# file. All three are mounted read-only, so the name resolves however ujail stages the link.
 	procd_add_jail_mount /etc/resolv.conf /tmp/resolv.conf /tmp/resolv.conf.d

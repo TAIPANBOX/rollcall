@@ -200,6 +200,13 @@ func WriteSnapshot(path string, s Snapshot) error {
 	if len(data) > MaxSnapshotSize {
 		return fmt.Errorf("snapshot: %d bytes, larger than %d", len(data), MaxSnapshotSize)
 	}
+	return writeRootFile(path, ".snapshot-*", data, SnapshotMode)
+}
+
+// writeRootFile replaces the file at path whole, as WriteSnapshot describes: a new file named
+// after pattern in the same directory (O_EXCL), mode mode, root and the directory's group when
+// root writes it, synced, renamed over path; the directory must be a directory, not a link.
+func writeRootFile(path, pattern string, data []byte, mode fs.FileMode) error {
 	dir := filepath.Dir(path)
 	di, err := os.Lstat(dir)
 	if err != nil {
@@ -208,7 +215,7 @@ func WriteSnapshot(path string, s Snapshot) error {
 	if !di.IsDir() {
 		return fmt.Errorf("the run directory %s is not a directory", dir)
 	}
-	f, err := os.CreateTemp(dir, ".snapshot-*")
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
@@ -219,7 +226,7 @@ func WriteSnapshot(path string, s Snapshot) error {
 			os.Remove(tmp)
 		}
 	}()
-	if err := f.Chmod(SnapshotMode); err != nil {
+	if err := f.Chmod(mode); err != nil {
 		return err
 	}
 	if os.Geteuid() == 0 {

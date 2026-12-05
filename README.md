@@ -197,9 +197,26 @@ to your bot in a private chat within 10 minutes. Other chats are ignored. **8. C
 
 ```sh
 apk del luci-app-rollcall rollcall    # only rollcall if the LuCI app is not installed
-rm -rf /etc/rollcall /var/run/rollcall /var/run/rollcalld /etc/config/rollcall*
+rm -rf /etc/rollcall /var/run/rollcall /var/run/rollcalld /var/run/rollcall-ca /etc/config/rollcall*
 sed -i '/^rollcall:/d' /etc/passwd /etc/shadow /etc/group
 ```
+
+**A router with no internet** can send through a relay that speaks the Bot API, such as one on
+a lab host. Name its root and, for a certificate from a private CA, the CA's PEM file; the CA
+is added to the system roots for Telegram only, and nothing else is ever dialled:
+
+```sh
+uci set rollcall.main.telegram_url='https://10.40.90.1:8793'   # https, host and port, no path
+uci set rollcall.main.telegram_ca='/etc/rollcall-ca/lab-ca.pem' # absolute, root's, not under /tmp or /var
+uci commit rollcall && /etc/init.d/rollcall restart
+```
+
+`telegram_ca` needs a relay in `telegram_url`: a private CA never vouches for api.telegram.org.
+The file, and every directory above it, must be root's and writable by nobody else, outside
+`/tmp`, `/var`, `/run`, `/dev`, `/proc`, `/sys` and `/etc/rollcall`. At every start root copies
+the certificates, and only them, to `/var/run/rollcall-ca/telegram-ca.pem`, in a directory the
+daemon can read but not write; a file with no certificate stops the start with a warning naming
+`telegram_ca`. The relay is reached at its exact host and port, and no redirect is followed.
 
 `apk del` stops the service and removes its firewall rules. `/etc/rollcall` holds the router's
 keys and, on a sender, the bot token. If you remove a sender for good, revoke its token in

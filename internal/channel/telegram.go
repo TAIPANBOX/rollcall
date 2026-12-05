@@ -17,7 +17,9 @@ import (
 	"github.com/TAIPANBOX/rollcall/internal/redact"
 )
 
-// TelegramBaseURL is the production API root. The Telegram host is fixed to it.
+// TelegramBaseURL is the production API root, the default of option
+// telegram_url (config.DefaultTelegramURL). The client dials the host of the
+// root it is given and no other (TelegramClient).
 const TelegramBaseURL = "https://api.telegram.org"
 
 const (
@@ -44,8 +46,8 @@ type Telegram struct {
 }
 
 // NewTelegram returns a client for chatID through the bot token, at baseURL
-// (TelegramBaseURL outside tests). A nil hc uses GuardedClient for the host of
-// baseURL. The token is not checked here: a wrong one shows up as the error of
+// (option telegram_url, TelegramBaseURL unless set). A nil hc uses
+// GuardedClient for the host of baseURL. The token is not checked here: a wrong one shows up as the error of
 // the first call.
 func NewTelegram(baseURL, token string, chatID int64, hc *http.Client) *Telegram {
 	if hc == nil {

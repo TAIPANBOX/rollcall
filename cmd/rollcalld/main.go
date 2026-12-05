@@ -36,7 +36,6 @@ import (
 	_ "time/tzdata" // the router has no zoneinfo package; the zone comes from /etc/config/system
 
 	"github.com/TAIPANBOX/rollcall/cmd/rollcalld/daemon"
-	"github.com/TAIPANBOX/rollcall/internal/channel"
 	"github.com/TAIPANBOX/rollcall/internal/config"
 	"github.com/TAIPANBOX/rollcall/internal/control"
 	"github.com/TAIPANBOX/rollcall/internal/host"
@@ -184,10 +183,15 @@ func run(ctx context.Context, f flags, problems *log.Logger) error {
 		log.Print(line)
 	}
 
+	hc, err := telegramClient(cfg, config.TelegramCAPath, 0)
+	if err != nil {
+		tr.Close()
+		return err
+	}
 	dd, err := daemon.New(daemon.Options{
 		StateDir: f.state, Config: cfg, Devices: devices, Net: tr, Clock: daemon.SystemClock("/"),
 		Boot: boot, Versions: [2]string{release, version},
-		TelegramURL: channel.TelegramBaseURL, HTTP: channel.GuardedClient([]string{"api.telegram.org"}),
+		TelegramURL: cfg.TelegramURL, HTTP: hc,
 		Discovery: func() map[string]error { return discoveryWith(transport.Discovery(devices), tr.Devices()) },
 		Sandbox:   func() node.SandboxStatus { s, _ := daemon.ReadSandbox("/"); return s },
 		Addrs:     func() []netip.Addr { return deviceAddrs(devices) },

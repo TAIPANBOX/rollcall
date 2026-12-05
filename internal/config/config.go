@@ -20,6 +20,8 @@
 //		option ntfy_url 'https://ntfy.sh/topic'
 //		option allow_insecure_lan '0'       # plain http to a private IP literal
 //		option quiet_hours '23:00-07:00'    # local time; messages sent in it make no sound
+//		option telegram_url 'https://api.telegram.org'  # the Bot API root, or a relay's
+//		option telegram_ca '/etc/rollcall-ca/lab-ca.pem' # PEM certificates added to the system roots
 //
 // peer_zone, peer, probe_target and dns_server are lists and only lists, so
 // each entry is one zone, one peer, one target or one server and never
@@ -99,6 +101,13 @@ type Config struct {
 	// sender sends make no sound (option quiet_hours, HH:MM-HH:MM); the zero
 	// value, the default, is none.
 	QuietHours quiet.Hours
+	// TelegramURL is the root of the Bot API the sender talks to (option telegram_url),
+	// DefaultTelegramURL unless set: a relay where the router has no internet of its own.
+	// TelegramCA is the absolute path of a PEM file whose certificates the Telegram client
+	// trusts on top of the system roots (option telegram_ca); root stages a copy of them in
+	// TelegramCADir (StageTelegramCA), and the daemon reads that copy (LoadTelegramCA).
+	TelegramURL string
+	TelegramCA  string
 
 	// zones maps every firewall zone to its network devices. Load fills
 	// it; a Config built by hand has none, so Validate finds every peer
@@ -148,7 +157,7 @@ var (
 	scalarKeys = map[string]bool{
 		"site": true, "port": true, "heartbeat": true, "silent_after": true, "icmp": true,
 		"sender": true, "ntfy_url": true, "allow_insecure_lan": true, "dns_probe": true, "dns_name": true,
-		"quiet_hours": true,
+		"quiet_hours": true, "telegram_url": true, "telegram_ca": true,
 	}
 	listKeys = map[string]bool{"peer_zone": true, "peer": true, "probe_target": true, "dns_server": true}
 )
@@ -201,6 +210,17 @@ func fromSections(secs []Section) (Config, error) {
 		NtfyURL:      main.Options["ntfy_url"],
 		DNSName:      main.Options["dns_name"],
 		DNSServers:   words("dns_server"),
+		TelegramURL:  DefaultTelegramURL,
+		TelegramCA:   main.Options["telegram_ca"],
+	}
+	if v, ok := main.Options["telegram_url"]; ok {
+		if v == "" {
+			return Config{}, at("telegram_url \"\" must use https (https://host or https://host:port); leave the option out for %s", DefaultTelegramURL)
+		}
+		cfg.TelegramURL = v
+	}
+	if _, ok := main.Options["telegram_ca"]; ok && cfg.TelegramCA == "" {
+		return Config{}, at("telegram_ca \"\" must be an absolute path; leave the option out for none")
 	}
 	if v, ok := main.Options["dns_probe"]; ok {
 		on, err := parseBool(v)
@@ -542,6 +562,19 @@ func (c Config) Validate() error {
 
 	if err := checkNtfy(c.NtfyURL, c.AllowInsecureLAN); err != nil {
 		errs = append(errs, err)
+	}
+	if c.TelegramURL != "" {
+		if err := checkTelegramURL(c.TelegramURL); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.TelegramCA != "" {
+		if err := checkTelegramCA(c.TelegramCA); err != nil {
+			errs = append(errs, err)
+		}
+		if err := checkTelegramCAWithURL(c.TelegramCA, c.TelegramURL); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := checkSite(c.Site); err != nil {
 		errs = append(errs, err)

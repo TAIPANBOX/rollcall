@@ -71,8 +71,10 @@ type Options struct {
 	Boot     ids.BootID // the kernel's boot ID; zero when it could not be read
 	Versions [2]string  // the OpenWrt release and the rollcall version
 
-	// TelegramURL and HTTP reach the Bot API: channel.TelegramBaseURL and
-	// channel.GuardedClient([]string{"api.telegram.org"}) outside tests.
+	// TelegramURL and HTTP reach the Bot API: option telegram_url
+	// (channel.TelegramBaseURL unless set) and channel.TelegramClient for it,
+	// which dials that URL's host alone, outside tests. A nil HTTP is
+	// channel.TelegramClient for TelegramURL without telegram_ca.
 	TelegramURL string
 	HTTP        *http.Client
 
@@ -146,7 +148,11 @@ func New(o Options) (*Daemon, error) {
 		o.TelegramURL = channel.TelegramBaseURL
 	}
 	if o.HTTP == nil {
-		o.HTTP = channel.GuardedClient([]string{"api.telegram.org"})
+		hc, err := channel.TelegramClient(o.TelegramURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("daemon: %w", err)
+		}
+		o.HTTP = hc
 	}
 	loc := time.UTC
 	if o.Config.TZ != "" {

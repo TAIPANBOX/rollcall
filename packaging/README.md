@@ -219,8 +219,9 @@ interface a few milliseconds apart may reach the daemon in the opposite order.
 to start the daemon without the jail, and `ronly` remounts the jail's root read-only (`ujail -o`),
 so the only writable paths are the `procd_add_jail_mount_rw` ones: `/etc/rollcall`,
 `/var/run/rollcalld` and `/var/run/rollcall`. Read-only, the jail carries `/etc/config/rollcall`,
-`/etc/openwrt_release`, `/etc/ssl/certs`, `/usr/share/zoneinfo` and the three resolver paths
-below, and never `/etc/config/network`, `/etc/config/system` or `/etc/config/firewall`, nor a
+`/etc/openwrt_release`, `/etc/ssl/certs`, `/usr/share/zoneinfo`, `/var/run/rollcall-ca` (root's
+copy of `option telegram_ca`, root:rollcall 0750, which the daemon must never be able to replace)
+and the three resolver paths below, and never `/etc/config/network`, `/etc/config/system` or `/etc/config/firewall`, nor a
 directory holding them (next section). The gate `TestInitScriptHardening` refuses a jail mount
 that is or holds one of them. The word `ronly` is the one `_procd_add_jail` in
 OpenWrt's `procd.sh` accepts (read on openwrt/openwrt main, 2026-10-23); that the root is in fact
