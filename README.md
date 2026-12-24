@@ -260,10 +260,17 @@ Details: [docs/testing.md](docs/testing.md) and [docs/reports/v1-report.md](docs
 | [packaging/README.md](packaging/README.md) | what the package installs, the filter, the jail, the snapshot |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | reporting a vulnerability, changing the code |
 
-## Related OpenWrt packages
+## The OpenWrt family
 
-Packages that run on the OpenWrt router itself:
+Packages that run on the OpenWrt router itself. Each works alone.
 
-- [hermes-openwrt](https://github.com/TAIPANBOX/hermes-openwrt): Hermes Agent as a native OpenWrt service (apk, procd, UCI, no Docker), with a LuCI page and Telegram; changes with a high impact wait until you approve them.
-- [openwrt-mcp](https://github.com/TAIPANBOX/openwrt-mcp): an MCP server on the router, so an AI client can inspect and change it; calls are allowed by standing policies, and config changes arm a rollback timer.
-- [openwrt-llm-gateway](https://github.com/TAIPANBOX/openwrt-llm-gateway): the models a house runs on its own machines behind one name on the router, with a key per device, HTTPS under a name-constrained CA and a journal that never holds a prompt.
+- [hermes-openwrt](https://github.com/TAIPANBOX/hermes-openwrt): Hermes Agent as a native OpenWrt
+  service, no Docker, with a LuCI page and Telegram.
+- [openwrt-mcp](https://github.com/TAIPANBOX/openwrt-mcp): an MCP server on the router: sixteen
+  tools under standing policies, and config changes that roll back unless confirmed.
+- [openwrt-llm-gateway](https://github.com/TAIPANBOX/openwrt-llm-gateway): the house's model servers
+  behind one name on the router, with a key per device.
+- [rollcall](https://github.com/TAIPANBOX/rollcall): the routers of one site watch each other and
+  report an outage through whichever of them is still online.
+- [netryx](https://github.com/TAIPANBOX/netryx): a home network console: which device went where,
+  and rules, time limits and quarantine for it.
