@@ -331,6 +331,11 @@ func (n *Node) loadHistory(now clock.Stamp) {
 		_ = err // a bad proof file is rebuilt by the next flush
 	}
 	n.forksSaved = len(n.log.Forks())
+	// The chains load one after another, so an update can be read before the
+	// claims it corrects, and wait for them (updateIn). It is taken here, with
+	// every chain loaded and before the state file is applied: taken on the
+	// first tick, it would be news of this start, whatever the file says.
+	n.checkWaitingLocked(now)
 	// What was loaded is history, not news, except what the state file
 	// says was not taken yet (state.go).
 	n.loadStateLocked(now)
