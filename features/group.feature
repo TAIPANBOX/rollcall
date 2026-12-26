@@ -140,3 +140,12 @@ Feature: Router group watches itself and reports incidents
     And another claim about the same absence reaches it later
     Then it corrects that claim too
     And the chat does not get the update a second time
+
+  # @measured 2026-12-26 on a lab router: after its restart the status listed another router's update of
+  # 11 November as an incident of that minute. The update was read before the claims it corrects.
+  @test:TestUpdateNotNewAfterRestart
+  Scenario: A restart does not make an old update new
+    Given a router corrected what was said about it and the chat got its update
+    When the sending router restarts two days later
+    Then its status lists that update once, at the time it had before the restart
+    And the chat does not get the update again
