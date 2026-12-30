@@ -266,7 +266,7 @@ Packages that run on the OpenWrt router itself. Each works alone.
 
 - [hermes-openwrt](https://github.com/TAIPANBOX/hermes-openwrt): Hermes Agent as a native OpenWrt
   service, no Docker, with a LuCI page and Telegram.
-- [openwrt-mcp](https://github.com/TAIPANBOX/openwrt-mcp): an MCP server on the router: sixteen
+- [openwrt-mcp](https://github.com/TAIPANBOX/openwrt-mcp): an MCP server on the router: seventeen
   tools under standing policies, and config changes that roll back unless confirmed.
 - [openwrt-llm-gateway](https://github.com/TAIPANBOX/openwrt-llm-gateway): the house's model servers
   behind one name on the router, with a key per device.
