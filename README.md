@@ -11,17 +11,18 @@ your Telegram chat, once per incident.
 [![ci](https://github.com/TAIPANBOX/rollcall/actions/workflows/ci.yml/badge.svg)](https://github.com/TAIPANBOX/rollcall/actions/workflows/ci.yml)
 ![OpenWrt 25.12](https://img.shields.io/badge/OpenWrt-25.12-2dd4bf)
 ![Go 1.27](https://img.shields.io/badge/Go-1.27-4493f8)
-![status: release candidate](https://img.shields.io/badge/status-1.0.0--rc4-e3b341)
+![status: release candidate](https://img.shields.io/badge/status-1.0.0--rc5-e3b341)
 ![license MIT](https://img.shields.io/badge/license-MIT-9aa7b8)
 
 </div>
 
 ![Three routers exchange heartbeats; one goes silent and comes back; the sender tells the chat in one line](docs/hero.svg)
 
-**Release candidate [1.0.0-rc4](https://github.com/TAIPANBOX/rollcall/releases/tag/v1.0.0-rc4)**
-of 2026-12-05, from a signed apk feed for OpenWrt 25.12, with packages for seven architectures.
+**Release candidate [1.0.0-rc5](https://github.com/TAIPANBOX/rollcall/releases/tag/v1.0.0-rc5)**
+of 2026-12-30, from a signed apk feed for OpenWrt 25.12, with packages for seven architectures.
 
-This page describes `main`, which rc4 was tagged from. Since rc3, messages can go through a Bot API
+This page describes `main`, which rc5 was tagged from. Since rc4, an update taken before a restart is no
+longer told as news after it. Since rc3, messages can go through a Bot API
 relay of your own (`telegram_url`, `telegram_ca`), and a firewall rule that already holds what the
 configuration needs stays where it is. Since rc2, `rollcall attest --nonce` gives an outside auditor a statement of the
 router's state signed over the auditor's own nonce ([docs/attest.md](docs/attest.md)), and a return

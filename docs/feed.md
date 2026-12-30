@@ -31,7 +31,7 @@ this feed on three `aarch64_cortex-a53` routers and on three virtual `x86_64` ro
 ## How a release gets into the feed
 
 ```sh
-./scripts/publish-feed.sh v1.0.0-rc3
+./scripts/publish-feed.sh v1.0.0-rc5
 ```
 
 1. **Download and verify.** `scripts/build-feed.sh` downloads the tag's `.apk` files, which
@@ -68,8 +68,9 @@ installs from that tag with the same key, through the raw URL of the tag:
 echo "https://raw.githubusercontent.com/TAIPANBOX/rollcall/feed-v1.0.0-rc1/25.12/$(cat /etc/apk/arch)/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
 ```
 
-Kept so far: [`feed-v1.0.0-rc1`](https://github.com/TAIPANBOX/rollcall/tree/feed-v1.0.0-rc1) and
-[`feed-v1.0.0-rc2`](https://github.com/TAIPANBOX/rollcall/tree/feed-v1.0.0-rc2).
+Kept so far: [`feed-v1.0.0-rc1`](https://github.com/TAIPANBOX/rollcall/tree/feed-v1.0.0-rc1),
+[`feed-v1.0.0-rc2`](https://github.com/TAIPANBOX/rollcall/tree/feed-v1.0.0-rc2) and
+[`feed-v1.0.0-rc4`](https://github.com/TAIPANBOX/rollcall/tree/feed-v1.0.0-rc4).
 
 ## What the gate proves
 
@@ -89,6 +90,11 @@ that is published as the feed's key (it must pass), on the same copy with the re
 measured nothing).
 
 ## What has been run
+
+On 2026-12-30, `publish-feed.sh` published v1.0.0-rc5 (apk version `1.0.0_rc5-r1`) from its release page
+(release.yml run 52758862744): checksums and attestations passed, `gate-feed.sh` passed all 4 checks on the
+local copy and then on the published URL in the `x86-64-25.12.6` root file system, `rollcall version` printing
+`rollcall 1.0.0-rc5`, and `teeth-feed.sh` held all 4 teeth. The rc4 feed was kept under `feed-v1.0.0-rc4` first.
 
 On 2026-11-08, `publish-feed.sh` published v1.0.0-rc3 (apk version `1.0.0_rc3-r1`), taking the
 packages from its release page, which release.yml run 42463761888 created itself:
